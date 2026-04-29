@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FC Address Lookup</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f5f2ec;
+    --surface: #ffffff;
+    --border: #d8d3c8;
+    --text: #1a1a18;
+    --muted: #7a7670;
+    --accent: #b5470f;
+    --accent-light: #f5ede8;
+    --success: #2d6a4f;
+    --success-light: #e8f5ee;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 560px;
+  }
+
+  header { margin-bottom: 2.5rem; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  h1 { font-size: 22px; font-weight: 500; color: var(--text); line-height: 1.2; }
+  h1 span { color: var(--accent); }
+
+  .input-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 1rem;
+    transition: border-color 0.15s;
+  }
+
+  .input-block:focus-within { border-color: var(--accent); }
+
+  .input-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 10px 14px 0;
+  }
+
+  #address-input {
+    display: block;
+    width: 100%;
+    border: none;
+    outline: none;
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--text);
+    background: transparent;
+    padding: 6px 14px 12px;
+    caret-color: var(--accent);
+  }
+
+  #address-input::placeholder { color: #c0bbb4; font-weight: 400; }
+
+  .hint {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 1.5rem;
+  }
+
+  .hint kbd {
+    display: inline-block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+
+  .links { display: none; flex-direction: column; gap: 6px; }
+  .links.visible { display: flex; }
+
+  .address-confirm {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .address-confirm strong { color: var(--text); font-weight: 500; }
+
+  .copy-btn {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 2px 8px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .copy-btn.copied { border-color: var(--success); color: var(--success); background: var(--success-light); }
+
+  .link-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    text-decoration: none;
+    transition: border-color 0.15s, background 0.15s;
+    animation: slideIn 0.2s ease both;
+    cursor: pointer;
+  }
+
+  .link-row:nth-child(2) { animation-delay: 0.03s; }
+  .link-row:nth-child(3) { animation-delay: 0.06s; }
+  .link-row:nth-child(4) { animation-delay: 0.09s; }
+  .link-row:nth-child(5) { animation-delay: 0.12s; }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .link-row:hover { border-color: var(--accent); background: var(--accent-light); }
+  .link-row:hover .link-arrow { color: var(--accent); }
+
+  .link-info { padding: 12px 14px; }
+
+  .link-name { font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 2px; }
+
+  .link-status { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .link-status.autofill { color: var(--success); }
+
+  .link-arrow { padding: 0 16px; font-size: 16px; color: var(--border); transition: color 0.15s; }
+
+  footer {
+    margin-top: 2.5rem;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--border);
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="eyebrow">Falls Church, VA</div>
+    <h1>Address <span>Lookup</span></h1>
+  </header>
+
+  <div class="input-block">
+    <div class="input-label">Address</div>
+    <input type="text" id="address-input" placeholder="305 Lincoln Ave" autocomplete="off" spellcheck="false" />
+  </div>
+
+  <div class="hint">Paste address &rarr; press <kbd>Enter</kbd> &rarr; click a link</div>
+
+  <div class="links" id="links">
+    <div class="address-confirm">
+      <span><strong id="confirm-text"></strong>, Falls Church VA 22046</span>
+      <button class="copy-btn" id="copy-btn" onclick="copyAddr()">copy</button>
+    </div>
+
+    <a id="link-fema" href="#" target="_blank" class="link-row">
+      <div class="link-info">
+        <div class="link-name">FEMA Flood Map</div>
+        <div class="link-status autofill">auto-fills ✓</div>
+      </div>
+      <div class="link-arrow">↗</div>
+    </a>
+
+    <a id="link-sv" href="#" target="_blank" class="link-row">
+      <div class="link-info">
+        <div class="link-name">Google Street View</div>
+        <div class="link-status autofill">auto-fills ✓</div>
+      </div>
+      <div class="link-arrow">↗</div>
+    </a>
+
+    <a id="link-redfin" href="https://www.redfin.com" target="_blank" class="link-row">
+      <div class="link-info">
+        <div class="link-name">Redfin</div>
+        <div class="link-status">paste address on site</div>
+      </div>
+      <div class="link-arrow">↗</div>
+    </a>
+
+    <a href="https://actdatascout.com/RealProperty/Virginia/FallsChurch" target="_blank" class="link-row">
+      <div class="link-info">
+        <div class="link-name">Falls Church Tax Lookup</div>
+        <div class="link-status">paste address on site</div>
+      </div>
+      <div class="link-arrow">↗</div>
+    </a>
+  </div>
+
+  <footer>fc-lookup &mdash; falls church, va</footer>
+</div>
+
+<script>
+  var currentAddress = '';
+
+  function parseAddress(raw) {
+    return raw.trim().replace(/,.*$/, '').trim();
+  }
+
+  function buildLinks(addr) {
+    var full = addr + ', Falls Church, VA 22046';
+    var enc = encodeURIComponent(full);
+    document.getElementById('link-fema').href =
+      'https://hazards-fema.maps.arcgis.com/apps/webappviewer/index.html?id=8b0adb51996444d4879338b5529aa9cd&find=' + enc;
+    document.getElementById('link-sv').href =
+      'https://www.google.com/maps/place/' + enc;
+    currentAddress = full;
+    document.getElementById('link-redfin').href =
+      'https://www.redfin.com/search?location=' + encodeURIComponent(addr + ', Falls Church, VA');
+  }
+
+  function showLinks(addr) {
+    document.getElementById('confirm-text').textContent = addr;
+    buildLinks(addr);
+    var el = document.getElementById('links');
+    el.classList.remove('visible');
+    void el.offsetWidth;
+    el.classList.add('visible');
+    document.getElementById('copy-btn').textContent = 'copy';
+    document.getElementById('copy-btn').classList.remove('copied');
+  }
+
+  function copyAddr() {
+    navigator.clipboard.writeText(currentAddress).then(function() {
+      var btn = document.getElementById('copy-btn');
+      btn.textContent = 'copied!';
+      btn.classList.add('copied');
+      setTimeout(function(){ btn.textContent = 'copy'; btn.classList.remove('copied'); }, 2000);
+    });
+  }
+
+  document.getElementById('address-input').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      var raw = document.getElementById('address-input').value.trim();
+      if (!raw) return;
+      var addr = parseAddress(raw);
+      showLinks(addr);
+      navigator.clipboard.writeText(currentAddress).then(function() {
+        var btn = document.getElementById('copy-btn');
+        btn.textContent = 'copied!';
+        btn.classList.add('copied');
+        setTimeout(function(){ btn.textContent = 'copy'; btn.classList.remove('copied'); }, 2000);
+      });
+    }
+  });
+
+  document.getElementById('address-input').focus();
+</script>
+</body>
+</html>
