@@ -124,6 +124,7 @@
   /* Depth view */
   .depth-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(258px,1fr)); gap:12px; margin-top:12px}
   .pcard{background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden}
+  .pcard.batonly{grid-column:1/-1}
   .pcard h4{font-family:var(--display); text-transform:uppercase; letter-spacing:.04em; margin:0; font-size:15px; color:#fff;
     background:var(--navy); padding:8px 12px; display:flex; justify-content:space-between; align-items:center}
   .pcard h4 .tag{font-size:10px; font-weight:600; padding:2px 7px; border-radius:10px}
@@ -244,16 +245,34 @@ const LEVELS = {
 };
 const POS_TIER = {C:'premium',SS:'premium',CF:'premium',OF:'corner',
   '2B':'mid','3B':'mid',LF:'corner',RF:'corner','1B':'corner',DH:'dh',P:'dh'};
-const POS_CARDS = [
-  {label:'C',  tier:'premium', match:['C']},
-  {label:'1B', tier:'corner',  match:['1B']},
-  {label:'2B', tier:'mid',     match:['2B']},
-  {label:'3B', tier:'mid',     match:['3B']},
-  {label:'SS', tier:'premium', match:['SS']},
-  {label:'CF', tier:'premium', match:['CF']},
-  {label:'Corner OF', tier:'corner', match:['LF','RF','OF']},
-  {label:'DH', tier:'corner',  match:['DH']}
+/* Depth slotting: each hitter appears at exactly one position — the most premium
+   spot (C > SS > CF > 2B > 3B > Corner OF > 1B) where they've logged 20+ innings
+   or 15%+ of their fielding innings. No qualifying innings → primary position;
+   DH-primary / no field position → the Bat-only row. */
+const SLOT_SPECTRUM = [
+  ['C',['C']], ['SS',['SS']], ['CF',['CF']], ['2B',['2B']], ['3B',['3B']],
+  ['COF',['LF','RF','OF']], ['1B',['1B']]
 ];
+const DEPTH_CARDS = [
+  {slot:'C',  label:'C',  tier:'premium'},
+  {slot:'1B', label:'1B', tier:'corner'},
+  {slot:'2B', label:'2B', tier:'mid'},
+  {slot:'3B', label:'3B', tier:'mid'},
+  {slot:'SS', label:'SS', tier:'premium'},
+  {slot:'CF', label:'CF', tier:'premium'},
+  {slot:'COF', label:'Corner OF', tier:'corner'}
+];
+function depthSlot(inn, prim){
+  const total=Object.values(inn).reduce((a,b)=>a+b,0);
+  if(total>0){
+    for(const [slot,poss] of SLOT_SPECTRUM){
+      const i=poss.reduce((a,p)=>a+(inn[p]||0),0);
+      if(i>=20 || i>=0.15*total) return slot;
+    }
+  }
+  for(const [slot,poss] of SLOT_SPECTRUM){ if(poss.includes(prim)) return slot; }
+  return 'BAT';
+}
 
 const state = {season:CURRENT_SEASON, group:'hitting', view:'board', skills:false,
   activeLevels:new Set(), sort:{key:'ops',dir:-1}, levels:[], rows:[], loaded:false,
@@ -344,7 +363,7 @@ function positionInfo(person){
   const sec=Object.entries(inn)
     .filter(([p,i])=>p!==prim && i>=Math.max(20,0.15*total))
     .sort((a,b)=>b[1]-a[1]).map(([p])=>p);
-  return {prim, sec, tier:POS_TIER[prim]||'dh'};
+  return {prim, sec, tier:POS_TIER[prim]||'dh', inn};
 }
 
 function hitLine(h){
@@ -393,7 +412,7 @@ function parseTeam(roster, lvl, season){
     if(hLine){
       const pi=positionInfo(p);
       const hr=bestSplit(statsOf(p,'hitting','byDateRange'), hmk);
-      hitters.push({...base, _g:'hitting', pos:pi.prim, sec:pi.sec, tier:pi.tier,
+      hitters.push({...base, _g:'hitting', pos:pi.prim, sec:pi.sec, tier:pi.tier, slot:depthSlot(pi.inn, pi.prim),
         w:{season:hLine, range:hr?hitLine(hr.stat):null, months:monthLines(p,'hitting',hmk,hitLine)}});
     }
 
@@ -577,8 +596,7 @@ function renderBoard(){
 function chip(r){
   const cls=r.ageFlag==='young'?'chip young':'chip';
   const v = state.group==='hitting'?fmt3(r.cur.ops):dec2(r.cur.era);
-  const also=r.sec&&r.sec.length?` <span class="a">also ${r.sec.join('/')}</span>`:'';
-  return `<span class="${cls}">${r.name} <span class="a">${r.age??'—'}</span> <span class="v">${v}</span>${also}</span>`;
+  return `<span class="${cls}">${r.name} <span class="a">${r.age??'—'}</span> <span class="v">${v}</span></span>`;
 }
 
 function renderDepth(){
@@ -586,8 +604,8 @@ function renderDepth(){
   const ladder=state.levels.filter(l=>l.tier!=='complex');
   let html='<div class="depth-grid">';
   if(state.group==='hitting'){
-    POS_CARDS.forEach(card=>{
-      const inPos=rows.filter(r=>card.match.includes(r.pos));
+    DEPTH_CARDS.forEach(card=>{
+      const inPos=rows.filter(r=>r.slot===card.slot);
       if(!inPos.length) return;
       html+=`<div class="pcard"><h4>${card.label}<span class="tag ${card.tier}">${card.tier}</span></h4>`;
       ladder.forEach(l=>{
@@ -596,6 +614,16 @@ function renderDepth(){
       });
       html+='</div>';
     });
+    const bat=rows.filter(r=>r.slot==='BAT');
+    if(bat.length){
+      let inner='';
+      ladder.forEach(l=>{
+        const here=bat.filter(r=>r.level.sportId===l.sportId).sort((a,b)=>(b.cur.ops||0)-(a.cur.ops||0));
+        if(!here.length) return;
+        inner+=`<div class="lvlrow"><span class="lab" style="color:${l.color}">${l.short}</span><div class="chips">${here.map(chip).join('')}</div></div>`;
+      });
+      html+=`<div class="pcard batonly"><h4>Bat-only<span class="tag corner">DH / no position</span></h4>${inner}</div>`;
+    }
   } else {
     ['SP','RP'].forEach(role=>{
       const inRole=rows.filter(r=>r.role===role);
@@ -717,7 +745,10 @@ function detailHtml(r, data){
   const mBlock = mRows
     ? `<div><h5>Month by month</h5><div class="scroll"><table class="dtbl"><thead><tr>${mHead}</tr></thead><tbody>${mRows}</tbody></table></div></div>`
     : '';
-  return `<div class="detail">${lvlBlock}${mBlock}
+  const posLine = isHit && r.pos
+    ? `<div class="dlink">Positions: <b>${r.pos}</b>${r.sec&&r.sec.length?` · also ${r.sec.join(' / ')}`:''}</div>`
+    : '';
+  return `<div class="detail">${lvlBlock}${mBlock}${posLine}
     <div class="dlink"><a href="https://www.mlb.com/player/${r.id}" target="_blank" rel="noopener">Full player page on MLB.com ↗</a></div></div>`;
 }
 
