@@ -209,7 +209,7 @@
     <dl>
       <dt>Split</dt><dd><b>Season</b> is the full-year line, <b>Last 30d</b> is a rolling window (the best "who's hot right now" read), and the month menu shows any single month. Tap any row to open the player's full season: their line at every level (promotions show up here) and a month-by-month trend.</dd>
       <dt>Lvl</dt><dd>The colored badge is the player's <b>current level</b> — the affiliate whose roster they're on right now.</dd>
-      <dt>Age</dt><dd>Seasonal age (as of June 30). <span class="pill young">young for level</span> means meaningfully younger than the level's typical age, the prospects to watch; <span class="pill old">old for level</span> is the opposite. Baselines: A&nbsp;20, A+&nbsp;21, AA&nbsp;23, AAA&nbsp;25.</dd>
+      <dt>Age</dt><dd>Seasonal age (as of June 30). <span class="pill young">young for level</span> means meaningfully younger than the level's typical age, the prospects to watch; <span class="pill old">old for level</span> is the opposite. Baselines: A&nbsp;20, A+&nbsp;21, AA&nbsp;23, AAA&nbsp;25, MLB&nbsp;28 (young in the majors means 25 or under).</dd>
       <dt>OPS</dt><dd>On-base plus slugging, the headline bat number. Not park- or league-adjusted, so treat cross-level gaps as rough.</dd>
       <dt>Pos</dt><dd>Colored dot = defensive value. <span style="color:var(--green)">green</span> up-the-middle (C/SS/CF), gold (2B/3B), gray corner/1B/DH. Secondary positions show where a player also logged innings.</dd>
       <dt>K% / BB%</dt><dd>Strikeout and walk rate. The best free read on whether a hot line will survive a level up. High K% is the classic red flag.</dd>
@@ -235,7 +235,7 @@ const STALE_MS = 10*60*1000;
 const MONTHS = ['','January','February','March','April','May','June','July','August','September','October','November','December'];
 
 const LEVELS = {
-  1:  {label:'MLB',      short:'MLB', tier:'majors',     order:0, base:null, color:'#0C1B3A'},
+  1:  {label:'MLB',      short:'MLB', tier:'majors',     order:0, base:28,   color:'#0C1B3A', yMar:-3, oMar:3},
   11: {label:'Triple-A', short:'AAA', tier:'fullseason', order:1, base:25,   color:'#1F6FB2'},
   12: {label:'Double-A', short:'AA',  tier:'fullseason', order:2, base:23,   color:'#1C7C4A'},
   13: {label:'High-A',   short:'A+',  tier:'fullseason', order:3, base:21,   color:'#A07E17'},
@@ -244,10 +244,20 @@ const LEVELS = {
 };
 const POS_TIER = {C:'premium',SS:'premium',CF:'premium',OF:'corner',
   '2B':'mid','3B':'mid',LF:'corner',RF:'corner','1B':'corner',DH:'dh',P:'dh'};
-const POS_ORDER = ['C','1B','2B','3B','SS','LF','CF','RF','DH'];
+const POS_CARDS = [
+  {label:'C',  tier:'premium', match:['C']},
+  {label:'1B', tier:'corner',  match:['1B']},
+  {label:'2B', tier:'mid',     match:['2B']},
+  {label:'3B', tier:'mid',     match:['3B']},
+  {label:'SS', tier:'premium', match:['SS']},
+  {label:'CF', tier:'premium', match:['CF']},
+  {label:'Corner OF', tier:'corner', match:['LF','RF','OF']},
+  {label:'DH', tier:'corner',  match:['DH']}
+];
 
 const state = {season:CURRENT_SEASON, group:'hitting', view:'board', skills:false,
   activeLevels:new Set(), sort:{key:'ops',dir:-1}, levels:[], rows:[], loaded:false,
+  rawRows:[], rawComplexRows:null,
   complexRows:null, win:{kind:'season', month:null}, updatedAt:null, refreshing:false, rangeSupported:false};
 
 const detailCache = new Map();
@@ -263,11 +273,11 @@ function seasonAge(birth, season){
   const ref=new Date(season+'-06-30'), b=new Date(birth);
   return (ref-b)/(365.25*86400000);
 }
-function ageFlag(age, base){
-  if(base==null||age==null) return '';
-  const d=age-base;
-  if(d<=-1.0) return 'young';
-  if(d>=1.5) return 'old';
+function ageFlag(age, lvl){
+  if(!lvl||lvl.base==null||age==null) return '';
+  const d=age-lvl.base;
+  if(d<=(lvl.yMar??-1.0)) return 'young';
+  if(d>=(lvl.oMar??1.5)) return 'old';
   return '';
 }
 function ipNum(ip){ if(ip==null) return 0; const [w,f]=String(ip).split('.'); return (+w||0)+(f?(+f)/3:0); }
@@ -282,7 +292,7 @@ function rosterUrl(teamId, sportId, season){
     types.push('byDateRange');
     extra=`,startDate=${start},endDate=${end}`;
   }
-  const hyd=`person(stats(group=[hitting,pitching,fielding],type=[${types.join(',')}],season=${season}${extra},sportId=${sportId}))`;
+  const hyd=`person(stats(group=[hitting,pitching,fielding],type=[${types.join(',')}],season=${season}${extra},sportId=${sportId}),currentTeam)`;
   return `${API}/teams/${teamId}/roster?rosterType=fullSeason&season=${season}&hydrate=${encodeURIComponent(hyd)}`;
 }
 
@@ -374,7 +384,8 @@ function parseTeam(roster, lvl, season){
     const p=e.person; if(!p) return;
     const age=seasonAge(p.birthDate, season);
     const base={id:p.id, name:p.fullName, level:lvl,
-      age:age!=null?Math.floor(age):(p.currentAge??null), ageFlag:ageFlag(age, lvl.base)};
+      curTeam:(p.currentTeam&&p.currentTeam.id)??null,
+      age:age!=null?Math.floor(age):(p.currentAge??null), ageFlag:ageFlag(age, lvl)};
 
     const hmk=s=>+(s.plateAppearances||0);
     const hs=bestSplit(statsOf(p,'hitting','season'), hmk);
@@ -407,12 +418,34 @@ async function loadAll(season, complexToo){
   }));
   const main=await Promise.all([fetchTier('majors'),fetchTier('fullseason')]).then(a=>a.flat());
   const rows=[]; main.forEach(({lvl,data})=>{const {hitters,pitchers}=parseTeam(data,lvl,season); rows.push(...hitters,...pitchers);});
-  state.rows=rows;
+  state.rawRows=rows;
   if(complexToo){
     const cx=await fetchTier('complex');
     const cr=[]; cx.forEach(({lvl,data})=>{const {hitters,pitchers}=parseTeam(data,lvl,season); cr.push(...hitters,...pitchers);});
-    state.complexRows=cr;
+    state.rawComplexRows=cr;
   }
+  applyDedupe();
+}
+
+/* One row per player, at their current level. fullSeason rosters list everyone
+   who appeared for the affiliate, so promotions/demotions show up twice; keep
+   the roster that matches the player's currentTeam, else the highest level. */
+function betterRow(a,b){
+  const aCur=a.curTeam!=null && a.curTeam===a.level.teamId;
+  const bCur=b.curTeam!=null && b.curTeam===b.level.teamId;
+  if(aCur!==bCur) return aCur?a:b;
+  return b.level.order<a.level.order?b:a;
+}
+function applyDedupe(){
+  const byKey=new Map();
+  state.rawRows.concat(state.rawComplexRows||[]).forEach(r=>{
+    const k=r.id+':'+r._g;
+    const prev=byKey.get(k);
+    byKey.set(k, prev?betterRow(prev,r):r);
+  });
+  const all=[...byKey.values()];
+  state.rows=all.filter(r=>r.level.tier!=='complex');
+  state.complexRows=state.rawComplexRows?all.filter(r=>r.level.tier==='complex'):null;
 }
 
 /* ---------- window (split) selection ---------- */
@@ -544,7 +577,8 @@ function renderBoard(){
 function chip(r){
   const cls=r.ageFlag==='young'?'chip young':'chip';
   const v = state.group==='hitting'?fmt3(r.cur.ops):dec2(r.cur.era);
-  return `<span class="${cls}">${r.name} <span class="a">${r.age??'—'}</span> <span class="v">${v}</span></span>`;
+  const also=r.sec&&r.sec.length?` <span class="a">also ${r.sec.join('/')}</span>`:'';
+  return `<span class="${cls}">${r.name} <span class="a">${r.age??'—'}</span> <span class="v">${v}</span>${also}</span>`;
 }
 
 function renderDepth(){
@@ -552,11 +586,10 @@ function renderDepth(){
   const ladder=state.levels.filter(l=>l.tier!=='complex');
   let html='<div class="depth-grid">';
   if(state.group==='hitting'){
-    POS_ORDER.forEach(pos=>{
-      const tier=POS_TIER[pos]||'corner';
-      const inPos=rows.filter(r=>r.pos===pos);
+    POS_CARDS.forEach(card=>{
+      const inPos=rows.filter(r=>card.match.includes(r.pos));
       if(!inPos.length) return;
-      html+=`<div class="pcard"><h4>${pos}<span class="tag ${tier}">${tier}</span></h4>`;
+      html+=`<div class="pcard"><h4>${card.label}<span class="tag ${card.tier}">${card.tier}</span></h4>`;
       ladder.forEach(l=>{
         const here=inPos.filter(r=>r.level.sportId===l.sportId).sort((a,b)=>(b.cur.ops||0)-(a.cur.ops||0));
         html+=`<div class="lvlrow"><span class="lab" style="color:${l.color}">${l.short}</span><div class="chips">${here.length?here.map(chip).join(''):'<span class="empty-lvl">—</span>'}</div></div>`;
@@ -736,8 +769,8 @@ async function run(opts){
   if(state.refreshing) return;
   state.refreshing=true;
   $('#refresh').disabled=true;
-  const keepComplex = soft && state.complexRows!=null;
-  if(!soft){ showLoading(); state.complexRows=null; }
+  const keepComplex = soft && state.rawComplexRows!=null;
+  if(!soft){ showLoading(); state.complexRows=null; state.rawComplexRows=null; }
   try{
     await loadAll(state.season, keepComplex);
     state.loaded=true;
