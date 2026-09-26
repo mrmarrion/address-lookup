@@ -223,7 +223,7 @@
     <a id="link-redfin" href="https://www.redfin.com" target="_blank" class="link-row">
       <div class="link-info">
         <div class="link-name">Redfin</div>
-        <div class="link-status autofill">auto-fills ✓</div>
+        <div class="link-status">via Google search, click the top result</div>
       </div>
       <div class="link-arrow">↗</div>
     </a>
@@ -239,6 +239,14 @@
     <a href="https://casdsis.dcr.virginia.gov/VFRIS/?dlg=Public-Flood-Tool" target="_blank" class="link-row">
       <div class="link-info">
         <div class="link-name">VFRIS Floodplain (VA DCR)</div>
+        <div class="link-status">paste address on site</div>
+      </div>
+      <div class="link-arrow">↗</div>
+    </a>
+
+    <a href="https://ascehazardtool.org/" target="_blank" class="link-row">
+      <div class="link-info">
+        <div class="link-name">ASCE Hazard Tool</div>
         <div class="link-status">paste address on site</div>
       </div>
       <div class="link-arrow">↗</div>
@@ -259,12 +267,12 @@
     var full = addr + ', Falls Church, VA 22046';
     var enc = encodeURIComponent(full);
     document.getElementById('link-fema').href =
-      'https://hazards-fema.maps.arcgis.com/apps/webappviewer/index.html?id=8b0adb51996444d4879338b5529aa9cd&find=' + enc;
+      'https://experience.arcgis.com/experience/9d22cdae8b7542b88e0d555a3eb92949#widget_82=text:' + enc;
     document.getElementById('link-sv').href =
       'https://www.google.com/maps/place/' + enc;
     currentAddress = full;
     document.getElementById('link-redfin').href =
-      'https://www.redfin.com/search?location=' + encodeURIComponent(addr + ', Falls Church, VA');
+      'https://www.google.com/search?q=' + encodeURIComponent('"' + addr + '" Falls Church VA site:redfin.com');
   }
 
   function showLinks(addr) {
